@@ -106,24 +106,96 @@
   function photoOf(p, opt) { return (opt && opt.photo_url) || p.photo_url || null; }
   function lineName(p, opt) { return opt ? p.name + ', ' + opt.label : p.name; }
 
+  // All of a product's photos: the chosen option's photo first, then the main photo, then the extras.
+  // Products without extra photos look exactly like before (one photo).
+  function photosOf(p, opt) {
+    if (!(p.extra_photos || []).length) { const one = photoOf(p, opt); return one ? [one] : []; }
+    const out = [];
+    [opt && opt.photo_url, p.photo_url, ...(p.extra_photos || [])].forEach((u) => { if (u && !out.includes(u)) out.push(u); });
+    return out;
+  }
+  const recipeHref = (r) => 'recipe.html?r=' + encodeURIComponent(r.slug);
+
+  // Swipeable photos with dots and a "1/4" count. One photo looks exactly like before.
+  // big = the Read more pop-up, which also gets arrows and small thumbnails.
+  function gallery(urls, alt, fallbackText, big) {
+    if (urls.length <= 1) return photoEl(urls[0], alt, fallbackText);
+    let list = urls.slice();
+    const track = el('div', { class: 'gal-track', tabindex: '0', role: 'group', 'aria-label': 'Photos of ' + alt + '. Swipe for more.' });
+    const count = el('span', { class: 'gal-count', 'aria-hidden': 'true' });
+    const dots = el('div', { class: 'gal-dots', 'aria-hidden': 'true' });
+    const thumbs = big ? el('div', { class: 'gal-thumbs' }) : null;
+    const wrap = el('div', { class: 'gal' + (big ? ' big' : '') }, track, count, dots);
+    const at = () => Math.min(list.length - 1, Math.round(track.scrollLeft / Math.max(1, track.clientWidth)));
+    const go = (i) => track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' });
+    function paint() {
+      const i = at();
+      count.textContent = (i + 1) + '/' + list.length;
+      dots.replaceChildren(...list.map((_, k) => el('span', { class: k === i ? 'on' : null })));
+      if (thumbs) thumbs.replaceChildren(...list.map((u, k) => el('button', {
+        type: 'button', class: 'gal-thumb', 'aria-label': 'Show photo ' + (k + 1), 'aria-pressed': String(k === i), onclick: () => go(k)
+      }, el('img', { src: u, alt: '', loading: 'lazy' }))));
+      wrap.classList.toggle('one', list.length <= 1);
+    }
+    list.forEach((u, k) => {
+      const img = el('img', { src: u, alt: k === 0 ? alt : '', loading: k === 0 ? null : 'lazy', draggable: 'false' });
+      // A photo that doesn't load is quietly dropped from the set.
+      img.addEventListener('error', () => {
+        img.remove(); list = list.filter((x) => x !== u);
+        if (!list.length) wrap.replaceWith(photoEl(null, alt, fallbackText)); else paint();
+      }, { once: true });
+      track.append(img);
+    });
+    if (big) {
+      wrap.append(
+        el('button', { type: 'button', class: 'gal-arrow prev', 'aria-label': 'Previous photo', onclick: () => go((at() - 1 + list.length) % list.length) }, arrowIcon('M15 6l-6 6 6 6')),
+        el('button', { type: 'button', class: 'gal-arrow next', 'aria-label': 'Next photo', onclick: () => go((at() + 1) % list.length) }, arrowIcon('M9 6l6 6-6 6')));
+    }
+    let raf = 0;
+    track.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }, { passive: true });
+    paint();
+    return big ? el('div', { class: 'gal-big-wrap' }, wrap, thumbs) : wrap;
+  }
+  function arrowIcon(d) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(ns, 'svg');
+    [['width', '18'], ['height', '18'], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'],
+     ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, v));
+    const pth = document.createElementNS(ns, 'path'); pth.setAttribute('d', d); s.append(pth);
+    return s;
+  }
+  function potIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(ns, 'svg');
+    [['width', '14'], ['height', '14'], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'],
+     ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(([k, v]) => s.setAttribute(k, v));
+    ['M4 11h16', 'M5 11a7 7 0 0 0 14 0', 'M12 4v3'].forEach((d) => { const pth = document.createElementNS(ns, 'path'); pth.setAttribute('d', d); s.append(pth); });
+    return s;
+  }
+
   // ---------- load ----------
   async function load() {
-    const [prodRes, catRes] = await Promise.all([
-      sb.from('products')
-        .select('id, name, description, photo_url, price_cents, unit_label, badge, sold_out, sort_order, ' +
-                'vendor:vendors(id, name, logo_url), category:categories(slug, name, sort_order), ' +
-                'options:product_options(id, label, price_cents, photo_url, sort_order), ' +
-                'pairings:pairings!pairings_product_id_fkey(paired_product_id, position)')
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true }),
+    const base = 'id, name, description, photo_url, price_cents, unit_label, badge, sold_out, sort_order, ' +
+                 'vendor:vendors(id, name, logo_url), category:categories(slug, name, sort_order), ' +
+                 'options:product_options(id, label, price_cents, photo_url, sort_order), ' +
+                 'pairings:pairings!pairings_product_id_fkey(paired_product_id, position)';
+    const extra = ', extra_photos, recipes:recipe_products(position, recipe:recipes(slug, name, photo_url))';
+    const products = (cols) => sb.from('products').select(cols)
+      .order('sort_order', { ascending: true }).order('name', { ascending: true });
+    const [firstRes, catRes] = await Promise.all([
+      products(base + extra),
       sb.from('categories').select('slug, name, sort_order').order('sort_order')
     ]);
+    // If the new photo/recipe parts aren't set up yet, the shop still works as before.
+    const prodRes = firstRes.error ? await products(base) : firstRes;
     if (prodRes.error || catRes.error) throw (prodRes.error || catRes.error);
 
     state.products = prodRes.data.map((p) => ({
       ...p,
       options: (p.options || []).slice().sort((a, b) => a.sort_order - b.sort_order),
-      pairings: (p.pairings || []).slice().sort((a, b) => a.position - b.position)
+      pairings: (p.pairings || []).slice().sort((a, b) => a.position - b.position),
+      extra_photos: Array.isArray(p.extra_photos) ? p.extra_photos.filter((u) => typeof u === 'string' && u) : [],
+      recipes: (p.recipes || []).filter((r) => r && r.recipe).sort((a, b) => a.position - b.position).map((r) => r.recipe)
     }));
     state.products.forEach((p) => state.byId.set(p.id, p));
     const used = new Set(state.products.map((p) => p.category && p.category.slug));
@@ -156,11 +228,10 @@
 
   function productCard(p) {
     const opt = chosenOption(p);
-    const photo = photoOf(p, opt);
     const vendorName = p.vendor ? p.vendor.name : '';
 
     const photoBox = el('div', { class: 'photo' },
-      photoEl(photo, lineName(p, opt), initials(vendorName || p.name)),
+      gallery(photosOf(p, opt), lineName(p, opt), initials(vendorName || p.name)),
       p.badge && BADGES[p.badge] ? el('span', { class: 'badge ' + p.badge, text: BADGES[p.badge] }) : null
     );
 
@@ -184,12 +255,18 @@
       }))
     );
     const desc = el('p', { class: 'desc', text: p.description || '' });
-    const hasMore = !!(p.description && p.description.length > 60);
+    const hasMore = !!(p.description && p.description.length > 60) || photosOf(p, null).length > 1;
     const more = el('button', {
       type: 'button', class: 'more', text: 'Read more',
       'data-empty': hasMore ? null : 'true', 'aria-hidden': hasMore ? null : 'true', tabindex: hasMore ? null : '-1',
       'aria-haspopup': 'dialog', onclick: () => openInfo(p)
     });
+    // Small green tag for products that have a recipe. One recipe opens it; several open the list in Read more.
+    const rs = p.recipes || [];
+    const recipeTag = !rs.length ? null : rs.length === 1
+      ? el('a', { class: 'recipe-tag', href: recipeHref(rs[0]), 'aria-label': 'Recipe: ' + rs[0].name }, potIcon(), 'Recipe')
+      : el('button', { type: 'button', class: 'recipe-tag', 'aria-haspopup': 'dialog', onclick: () => openInfo(p, true) }, potIcon(), 'Recipes');
+    const moreRow = el('div', { class: 'more-row' }, more, recipeTag);
 
     const unit = unitText(p.unit_label);
     const priceRow = el('div', { class: 'price-row' },
@@ -215,7 +292,7 @@
 
     return el('article', { class: 'product', 'data-id': p.id },
       photoBox,
-      el('div', { class: 'body' }, maker, el('h3', { text: p.name }), options, desc, more, priceRow, action)
+      el('div', { class: 'body' }, maker, el('h3', { text: p.name }), options, desc, moreRow, priceRow, action)
     );
   }
 
@@ -300,12 +377,19 @@
   const info = el('dialog', { class: 'info', 'aria-labelledby': 'info-h' });
   document.body.append(info);
   info.addEventListener('click', (e) => { if (e.target === info) info.close(); });
-  function openInfo(p) {
+  function openInfo(p, toRecipes) {
     const opt = chosenOption(p);
     const unit = unitText(p.unit_label);
+    const rs = p.recipes || [];
+    const recipeBox = rs.length ? el('section', { class: 'info-recipes', 'aria-labelledby': 'info-rec-h' },
+      el('h3', { id: 'info-rec-h', text: rs.length === 1 ? 'Recipe with this' : 'Recipes with this' }),
+      rs.map((r) => el('a', { class: 'info-recipe', href: recipeHref(r) },
+        r.photo_url ? el('img', { src: r.photo_url, alt: '', loading: 'lazy' }) : el('span', { class: 'info-recipe-ph', 'aria-hidden': 'true' }),
+        el('span', { class: 'info-recipe-name', text: r.name }),
+        arrowIcon('M9 6l6 6-6 6')))) : null;
     info.replaceChildren(
       el('div', { class: 'info-photo' },
-        photoEl(photoOf(p, opt), lineName(p, opt), initials((p.vendor && p.vendor.name) || p.name)),
+        gallery(photosOf(p, opt), lineName(p, opt), initials((p.vendor && p.vendor.name) || p.name), true),
         el('button', { type: 'button', class: 'close', 'aria-label': 'Close', onclick: () => info.close() }, closeIcon())
       ),
       el('div', { class: 'info-body' },
@@ -315,12 +399,14 @@
           el('span', { class: 'price', text: money(priceOf(p, opt)) }),
           unit ? el('span', { class: 'unit', text: unit }) : null),
         el('p', { text: p.description || '' }),
+        recipeBox,
         p.sold_out ? el('button', { type: 'button', class: 'add', disabled: true, text: 'Sold out' })
           : el('button', { type: 'button', class: 'add', text: 'Add to basket',
               onclick: () => { info.close(); addAndShow(p, opt); } })
       )
     );
     info.showModal();
+    if (toRecipes && recipeBox) recipeBox.scrollIntoView({ block: 'center' });
   }
   function closeIcon() {
     const ns = 'http://www.w3.org/2000/svg';

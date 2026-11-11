@@ -155,3 +155,15 @@ span.a-stock { cursor: default; }
 .a-input.stock { width: 110px; }
 .a-history h3 { font-family: var(--body); font-size: 15px; margin: 10px 0 6px; }
 .a-history ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+
+/* More photos */
+.a-extras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.a-extras.busy { opacity: 0.6; pointer-events: none; }
+.a-extra { display: flex; flex-direction: column; gap: 4px; }
+.a-extra img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; background: var(--blush); }
+.a-extra-actions { display: flex; justify-content: space-between; }
+.a-extra-actions .a-btn { min-height: 36px; min-width: 32px; padding: 0 6px; }
+.a-extra-add { aspect-ratio: 1 / 1; border: 1.5px dashed var(--rasp); border-radius: 10px; background: var(--ground); color: var(--rasp); font-weight: 600; font-size: 14px; cursor: pointer; }
+/* Recipe products */
+.a-chip-x { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--blush); font-size: 14px; }
+.a-chip-x button { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #fff; color: var(--rasp-dark); cursor: pointer; font-size: 16px; }

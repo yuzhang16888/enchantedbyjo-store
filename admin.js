@@ -374,6 +374,50 @@
       pairs = pr.map((x) => x.paired_product_id);
     }
     let photo = p.photo_url;
+    // More photos (only once the database has the extra_photos column).
+    const hasExtras = isNew ? cache.products.some((x) => 'extra_photos' in x) : ('extra_photos' in p);
+    let extras = Array.isArray(p.extra_photos) ? p.extra_photos.filter((u) => typeof u === 'string' && u) : [];
+    const MAX_EXTRAS = 6;
+    const extrasBox = el('div', { class: 'a-extras' });
+    const extrasNote = el('p', { class: 'muted small' });
+    const extrasIn = el('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr' });
+    function drawExtras() {
+      extrasNote.textContent = extras.length + ' of ' + MAX_EXTRAS + '. Customers swipe through these after the main photo. You can pick several at once.';
+      extrasBox.replaceChildren(
+        ...extras.map((u, i) => el('div', { class: 'a-extra' },
+          el('img', { src: u, alt: 'Extra photo ' + (i + 1), loading: 'lazy' }),
+          el('div', { class: 'a-extra-actions' },
+            el('button', { type: 'button', class: 'a-btn small quiet', 'aria-label': 'Move photo ' + (i + 1) + ' earlier', text: '\u2190', disabled: i === 0,
+              onclick: () => { [extras[i - 1], extras[i]] = [extras[i], extras[i - 1]]; drawExtras(); } }),
+            el('button', { type: 'button', class: 'a-btn small quiet', 'aria-label': 'Move photo ' + (i + 1) + ' later', text: '\u2192', disabled: i === extras.length - 1,
+              onclick: () => { [extras[i + 1], extras[i]] = [extras[i], extras[i + 1]]; drawExtras(); } }),
+            el('button', { type: 'button', class: 'a-btn small quiet', 'aria-label': 'Remove photo ' + (i + 1), text: '\u00d7',
+              onclick: () => { extras.splice(i, 1); drawExtras(); } })))),
+        extras.length < MAX_EXTRAS ? el('button', { type: 'button', class: 'a-extra-add', text: '+ Add photos', onclick: () => extrasIn.click() }) : null,
+        extrasIn);
+    }
+    extrasIn.addEventListener('change', async () => {
+      const files = [...extrasIn.files].slice(0, MAX_EXTRAS - extras.length);
+      extrasIn.value = '';
+      if (!files.length) return;
+      extrasBox.classList.add('busy');
+      let added = 0;
+      for (const f of files) {
+        try { extras.push(await uploadPhoto(f, 'products')); added++; drawExtras(); } catch (e) { break; }
+      }
+      extrasBox.classList.remove('busy');
+      if (added) toast(added + (added === 1 ? ' photo' : ' photos') + ' added. Press Save to keep them.');
+    });
+    drawExtras();
+    // Recipes this product is in (set in the Recipes tab).
+    const recipesBox = el('div', { class: 'a-rows' }, el('p', { class: 'muted small', text: 'None yet.' }));
+    if (!isNew) {
+      sb.from('recipe_products').select('recipe:recipes(id, name)').eq('product_id', p.id).then(({ data, error }) => {
+        if (error || !data) return;
+        const rs = data.map((x) => x.recipe).filter(Boolean);
+        if (rs.length) recipesBox.replaceChildren(...rs.map((r) => el('a', { href: '#recipe/' + r.id, text: r.name })));
+      });
+    }
 
     const name = input({ value: p.name, required: true });
     const vendor = select([['', 'Choose a maker'], ...cache.vendors.map((v) => [v.id, v.name])], p.vendor_id);
@@ -451,6 +495,7 @@
           description: desc.value.trim() || null, unit_label: unit.value.trim() || null,
           price_cents: basePrice ?? (options[0] && options[0].price_cents) ?? 0, badge: badge.value || null,
           sort_order: Number(sort.value) || 0, photo_url: photo || null,
+          ...(hasExtras ? { extra_photos: extras } : {}),
           taxable: taxable.querySelector('input').checked, on_menu: onMenu.querySelector('input').checked,
           sold_out: soldOut.querySelector('input').checked
         };
@@ -516,6 +561,9 @@
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Main photo' }),
             photoPicker(photo, 'products', (u) => { photo = u; }),
             el('p', { class: 'muted small', text: 'Square photos look best. Big photos are shrunk automatically.' })),
+          hasExtras ? el('section', { class: 'a-card a-pad' }, el('h2', { text: 'More photos' }), extrasNote, extrasBox) : null,
+          hasExtras ? el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Recipes with this product' }), recipesBox,
+            el('a', { class: 'small', href: '#recipes', text: 'Change in the Recipes tab' })) : null,
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Availability' }), onMenu, soldOut, taxable),
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Stock' }),
             options.length ? el('p', { class: 'muted small', text: 'Each option has its own "In stock" box on the left. Leave it empty to not track it.' })
@@ -524,6 +572,141 @@
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Goes well with' }),
             el('p', { class: 'muted small', text: 'Shown in the Added to basket pop-up. Left empty, the shop suggests items from the same maker or category.' }),
             ...pairSelects),
+          delBtn)),
+      err,
+      el('div', { class: 'a-savebar' }, saveBtn.cloneNode(true)));
+    main.querySelector('.a-savebar button').addEventListener('click', () => saveBtn.click());
+  }
+
+  // ---------- RECIPES ----------
+  const slugify = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'recipe';
+  async function viewRecipes() {
+    loading();
+    const rows = await run(sb.from('recipes').select('id, slug, name, photo_url, published, created_at, items:recipe_products(product_id)')
+      .order('created_at', { ascending: false }));
+    const list = el('div', { class: 'a-list' });
+    list.replaceChildren(...(rows.length ? rows.map((r) => el('div', { class: 'a-card a-prod' + (r.published ? '' : ' off') },
+      r.photo_url ? el('img', { class: 'a-thumb', src: r.photo_url, alt: '', loading: 'lazy' }) : el('div', { class: 'a-thumb' }),
+      el('div', { class: 'a-prod-info' },
+        el('strong', { text: r.name }),
+        el('span', { class: 'muted small', text: (r.items || []).length + ((r.items || []).length === 1 ? ' product' : ' products') + ', added ' + shortDate(r.created_at) })),
+      el('div', { class: 'a-prod-switches' },
+        toggle('On the website', r.published, async (v, box) => {
+          try { await run(sb.from('recipes').update({ published: v, updated_at: new Date().toISOString() }).eq('id', r.id), v ? 'Recipe is live' : 'Recipe hidden'); r.published = v; }
+          catch (e) { box.checked = !v; }
+        })),
+      el('a', { class: 'a-btn', href: '#recipe/' + r.id, text: 'Edit' })))
+      : [el('p', { class: 'muted', text: 'No recipes yet. Add your first one!' })]));
+    main.replaceChildren(
+      header('Recipes', 'Each recipe gets its own page. Products in a recipe show a green Recipe tag in the shop.',
+        el('a', { class: 'a-btn', href: 'recipes.html', target: '_blank', rel: 'noopener', text: 'View recipes page' }),
+        el('a', { class: 'a-btn primary', href: '#recipe/new', text: '+ New recipe' })),
+      list);
+  }
+
+  async function viewRecipeEditor(id) {
+    loading();
+    if (!cache.products.length) await loadCatalog();
+    const isNew = id === 'new';
+    let r = { name: '', photo_url: null, serves: '', time_text: '', intro: '', ingredients: '', steps: '', published: true };
+    let picked = [];
+    if (!isNew) {
+      const got = await run(sb.from('recipes').select('*, items:recipe_products(product_id, position)').eq('id', id).maybeSingle());
+      if (!got) { main.replaceChildren(el('p', { text: 'That recipe wasn’t found. ' }, el('a', { href: '#recipes', text: 'Back to recipes' }))); return; }
+      r = got;
+      picked = (got.items || []).slice().sort((a, b) => a.position - b.position).map((x) => x.product_id);
+    }
+    let rphoto = r.photo_url;
+    const name = input({ value: r.name || '', required: true });
+    const serves = input({ value: r.serves || '', placeholder: 'e.g. 2' });
+    const time = input({ value: r.time_text || '', placeholder: 'e.g. 15 minutes' });
+    const area = (v, rows, ph) => { const t = el('textarea', { class: 'a-input', rows: String(rows), placeholder: ph || '' }); t.value = v || ''; return t; };
+    const intro = area(r.intro, 4, 'A few sentences: why you love it, when to make it');
+    const ingredients = area(r.ingredients, 8, '2 tbsp ume miso\n1 cucumber, sliced\n...');
+    const steps = area(r.steps, 8, 'Slice the cucumber thinly.\nWhisk the miso with a little water.\n...');
+    const live = toggle('Show on the website', r.published !== false);
+
+    // Products in this recipe
+    const productName = (pid) => { const x = cache.products.find((q) => q.id === pid); return x ? x.name + (x.vendor ? ' (' + x.vendor.name + ')' : '') : 'A removed product'; };
+    const chips = el('div', { class: 'a-chips' });
+    const others = cache.products.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const adder = select([['', '+ Add a product…'], ...others.map((x) => [x.id, x.name + (x.vendor ? ' (' + x.vendor.name + ')' : '') + (x.on_menu ? '' : ', off menu')])], '', { 'aria-label': 'Add a product to this recipe' });
+    function drawChips() {
+      chips.replaceChildren(...(picked.length ? picked.map((pid, i) => el('span', { class: 'a-chip-x' },
+        productName(pid),
+        el('button', { type: 'button', 'aria-label': 'Remove ' + productName(pid), text: '×', onclick: () => { picked.splice(i, 1); drawChips(); } })))
+        : [el('span', { class: 'muted small', text: 'No products yet.' })]));
+    }
+    adder.addEventListener('change', () => {
+      const v = adder.value; adder.value = '';
+      const pid = (cache.products.find((x) => String(x.id) === v) || {}).id;
+      if (pid != null && !picked.includes(pid)) { picked.push(pid); drawChips(); }
+    });
+    drawChips();
+
+    const err = el('p', { class: 'field-error big', role: 'alert', hidden: true });
+    const saveBtn = el('button', { type: 'button', class: 'a-btn primary big', text: isNew ? 'Create recipe' : 'Save changes' });
+    saveBtn.addEventListener('click', async () => {
+      err.hidden = true;
+      if (!name.value.trim()) { err.textContent = 'Please add a recipe name.'; err.hidden = false; return; }
+      saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+      try {
+        const row = {
+          name: name.value.trim(), photo_url: rphoto || null, serves: serves.value.trim() || null, time_text: time.value.trim() || null,
+          intro: intro.value.trim() || null, ingredients: ingredients.value.trim() || null, steps: steps.value.trim() || null,
+          published: live.querySelector('input').checked, updated_at: new Date().toISOString()
+        };
+        let rid = r.id;
+        if (isNew) {
+          // The web address is made from the name once, and never changes, so links keep working.
+          const base = slugify(row.name);
+          const { data: taken } = await sb.from('recipes').select('slug').like('slug', base + '%');
+          const used = new Set((taken || []).map((x) => x.slug));
+          let slug = base, n = 2;
+          while (used.has(slug)) slug = base + '-' + n++;
+          rid = (await run(sb.from('recipes').insert({ ...row, slug }).select('id').single())).id;
+        } else {
+          await run(sb.from('recipes').update(row).eq('id', rid));
+        }
+        await run(sb.from('recipe_products').delete().eq('recipe_id', rid));
+        if (picked.length) await run(sb.from('recipe_products').insert(picked.map((pid, i) => ({ recipe_id: rid, product_id: pid, position: i + 1 }))));
+        toast(isNew ? 'Recipe created' : 'Saved');
+        if (isNew) location.hash = '#recipe/' + rid;
+        else { saveBtn.disabled = false; saveBtn.textContent = 'Save changes'; }
+      } catch (e) {
+        console.error(e);
+        if (!(e && e.code)) toast('That didn’t save: ' + (e && e.message ? e.message : 'please try again'), true);
+        saveBtn.disabled = false; saveBtn.textContent = isNew ? 'Create recipe' : 'Save changes';
+      }
+    });
+    const delBtn = isNew ? null : el('button', { type: 'button', class: 'a-btn quiet', text: 'Delete recipe', onclick: async () => {
+      if (!confirm('Delete "' + r.name + '" for good? (Tip: switching off "Show on the website" hides it instead.)')) return;
+      await run(sb.from('recipes').delete().eq('id', r.id), 'Recipe deleted');
+      location.hash = '#recipes';
+    } });
+    const viewLink = isNew ? null : el('a', { class: 'a-btn', href: 'recipe.html?r=' + encodeURIComponent(r.slug), target: '_blank', rel: 'noopener', text: 'View on site' });
+
+    main.replaceChildren(
+      el('a', { class: 'back-link', href: '#recipes', text: '← All recipes' }),
+      header(isNew ? 'New recipe' : r.name, null, ...[viewLink, saveBtn].filter(Boolean)),
+      el('div', { class: 'a-editor' },
+        el('div', { class: 'a-col' },
+          el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Basics' }),
+            field('Recipe name', name),
+            el('div', { class: 'a-two' }, field('Serves', serves), field('Time', time)),
+            field('Short intro', intro, 'Shown under the title. Please use your own words or recipes you have permission to share.')),
+          el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Ingredients and steps' }),
+            field('Ingredients', ingredients, 'One per line.'),
+            field('Steps', steps, 'One step per line. They get numbered for you.'))),
+        el('div', { class: 'a-col narrow-col' },
+          el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Photo' }),
+            photoPicker(rphoto, 'products', (u) => { rphoto = u; }),
+            el('p', { class: 'muted small', text: 'A wide or square photo of the finished dish.' })),
+          el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Products in this recipe' }),
+            el('p', { class: 'muted small', text: 'These get the green Recipe tag in the shop and show under “Shop the ingredients”.' }),
+            adder, chips),
+          el('section', { class: 'a-card a-pad' }, el('h2', { text: 'On the website' }), live),
           delBtn)),
       err,
       el('div', { class: 'a-savebar' }, saveBtn.cloneNode(true)));
@@ -877,13 +1060,14 @@
   }
 
   // ---------- routing ----------
-  const VIEWS = { orders: viewOrders, products: viewProducts, vendors: viewVendors, customers: viewCustomers, messages: viewMessages, settings: viewSettings };
+  const VIEWS = { orders: viewOrders, products: viewProducts, recipes: viewRecipes, vendors: viewVendors, customers: viewCustomers, messages: viewMessages, settings: viewSettings };
   async function route() {
     const hash = (location.hash || '#orders').slice(1);
     const [name, arg] = hash.split('/');
-    document.querySelectorAll('.admin-nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.view === (name === 'product' ? 'products' : name) ? 'page' : 'false'));
+    document.querySelectorAll('.admin-nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.view === (name === 'product' ? 'products' : name === 'recipe' ? 'recipes' : name) ? 'page' : 'false'));
     try {
       if (name === 'product' && arg) await viewProductEditor(arg);
+      else if (name === 'recipe' && arg) await viewRecipeEditor(arg);
       else await (VIEWS[name] || viewOrders)();
       main.focus({ preventScroll: true });
       window.scrollTo(0, 0);
