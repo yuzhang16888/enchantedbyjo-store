@@ -21,6 +21,8 @@
 <body>
   <a class="skip" href="#market">Skip to this week's market</a>
 
+  <div class="strip"><span id="strip-delivery">Free delivery: SF over $49 · San Mateo over $89</span><span>Free pickup at Volcano Kimchi</span></div>
+
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -51,20 +53,6 @@
 
     <img class="banner" src="banner.jpg" alt="Illustrated Enchanted neighborhood with a café, the Enchanted shop and a news stand">
 
-    <section class="delivery" aria-labelledby="delivery-h">
-      <div class="delivery-head">
-        <span class="delivery-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
-        </span>
-        <h2 id="delivery-h">Free delivery to your door</h2>
-      </div>
-      <div class="zones" id="zones">
-        <div class="zone"><span class="zone-name">San Francisco</span><span class="zone-rule">Orders over $49</span><span class="zone-fee">$4.99 delivery below that</span></div>
-        <div class="zone"><span class="zone-name">San Mateo County</span><span class="zone-rule">Orders over $89</span><span class="zone-fee">$9.99 delivery below that</span></div>
-      </div>
-      <p class="muted">Prefer to collect it yourself? Choose Pickup at checkout.</p>
-    </section>
-
     <section id="market" class="market" aria-labelledby="market-h">
       <div class="market-head">
         <h1 id="market-h">This week's market</h1>
@@ -77,7 +65,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       </div>
 
-      <div class="chips" id="chips" role="group" aria-label="Filter by category"></div>
+      <div class="chips" id="chips" role="navigation" aria-label="Shop by category"></div>
 
       <p class="status" id="status" role="status">Loading this week's items…</p>
       <div class="grid" id="grid"></div>

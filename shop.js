@@ -64,6 +64,31 @@
 
   const BADGES = { new: 'New', popular: 'Popular', seasonal: 'Seasonal', popup: 'Pop-up' };
 
+  // ---------- categories (pills and their own pages) ----------
+  // A product is in a category when it has the tag (ticked in the back room).
+  // Until a product has any tags, the shop makes a careful guess from its old category or its name.
+  const catName = (p) => ((p.category && p.category.name) || '').toLowerCase();
+  const nameOf = (p) => (p.name || '').toLowerCase();
+  const untagged = (p) => !(p.tags || []).length;
+  const COLLECTIONS = [
+    { slug: 'japanese-pantry', name: 'Japanese Pantry', tag: 'japanese', guess: (p) => catName(p).includes('japanese') },
+    { slug: 'meal-kits', name: 'Meal Kits', tag: 'meal-kit', guess: () => false },
+    { slug: 'spicy-sauces', name: 'Spicy Sauces', tag: 'spicy', guess: () => false },
+    { slug: 'vegan', name: 'Vegan', tag: 'vegan', guess: (p) => untagged(p) && /\bvegan\b/.test(nameOf(p)) },
+    { slug: 'gluten-free', name: 'Gluten Free', tag: 'gluten-free', guess: (p) => untagged(p) && /gluten[ -]?free/.test(nameOf(p)) },
+    { slug: 'yuzu', name: 'Yuzu', tag: 'yuzu', guess: (p) => untagged(p) && /yuzu/.test(nameOf(p)) },
+    { slug: 'ume', name: 'Ume', tag: 'ume', guess: (p) => untagged(p) && /\bume\b|umeboshi/.test(nameOf(p)) },
+    { slug: 'gifts', name: 'Gifts', tag: 'gift', guess: (p) => /gift|box/.test(catName(p)) },
+    { slug: 'pantry', name: 'Pantry', tag: 'pantry', guess: (p) => catName(p).includes('pantry') },
+    { slug: 'bakery-drinks', name: 'Bakery & Drinks', tag: 'bakery-drinks', guess: (p) => /bakery|coffee|tea/.test(catName(p)) }
+  ];
+  const hasTag = (p, t) => (p.tags || []).includes(t);
+  const inCollection = (p, c) => hasTag(p, c.tag) || c.guess(p);
+  // On a category page, <body data-collection="..."> shows only that category.
+  const ONLY_COLL = COLLECTIONS.find((c) => c.slug === document.body.dataset.collection) || null;
+  // Small badges on the card come only from real tags, never from guesses.
+  const TAG_BADGES = [['vegan', 'Vegan'], ['gluten-free', 'Gluten Free'], ['spicy', 'Spicy'], ['organic', 'Organic'], ['yuzu', 'Yuzu'], ['ume', 'Ume']];
+
   // ---------- helpers ----------
   const money = (cents) => '$' + (cents / 100).toFixed(2);
   function el(tag, attrs = {}, ...kids) {
@@ -180,14 +205,17 @@
                  'options:product_options(id, label, price_cents, photo_url, sort_order), ' +
                  'pairings:pairings!pairings_product_id_fkey(paired_product_id, position)';
     const extra = ', extra_photos, recipes:recipe_products(position, recipe:recipes(slug, name, photo_url))';
+    const tagCol = ', tags';
     const products = (cols) => sb.from('products').select(cols)
       .order('sort_order', { ascending: true }).order('name', { ascending: true });
     const [firstRes, catRes] = await Promise.all([
-      products(base + extra),
+      products(base + extra + tagCol),
       sb.from('categories').select('slug, name, sort_order').order('sort_order')
     ]);
     // If the new photo/recipe parts aren't set up yet, the shop still works as before.
-    const prodRes = firstRes.error ? await products(base) : firstRes;
+    let prodRes = firstRes;
+    if (prodRes.error) prodRes = await products(base + extra);
+    if (prodRes.error) prodRes = await products(base);
     if (prodRes.error || catRes.error) throw (prodRes.error || catRes.error);
 
     state.products = prodRes.data.map((p) => ({
@@ -195,6 +223,7 @@
       options: (p.options || []).slice().sort((a, b) => a.sort_order - b.sort_order),
       pairings: (p.pairings || []).slice().sort((a, b) => a.position - b.position),
       extra_photos: Array.isArray(p.extra_photos) ? p.extra_photos.filter((u) => typeof u === 'string' && u) : [],
+      tags: Array.isArray(p.tags) ? p.tags : [],
       recipes: (p.recipes || []).filter((r) => r && r.recipe).sort((a, b) => a.position - b.position).map((r) => r.recipe)
     }));
     state.products.forEach((p) => state.byId.set(p.id, p));
@@ -203,14 +232,15 @@
   }
 
   // ---------- render ----------
+  // The pills are links: each category has its own page (good for Google too).
   function renderChips() {
     if (!els.chips) return;
+    const here = ONLY_COLL ? ONLY_COLL.slug : 'all';
     els.chips.replaceChildren(
-      ...[{ slug: 'all', name: 'All' }, ...state.categories].map((c) =>
-        el('button', {
-          type: 'button', class: 'chip', text: c.name,
-          'aria-pressed': String(state.cat === c.slug),
-          onclick: () => { state.cat = c.slug; renderChips(); renderGrid(); }
+      ...[{ slug: 'all', name: 'All' }, ...COLLECTIONS].map((c) =>
+        el('a', {
+          class: 'chip', text: c.name, href: c.slug === 'all' ? 'index.html' : c.slug + '.html',
+          'aria-current': c.slug === here ? 'page' : null
         }))
     );
   }
@@ -219,11 +249,18 @@
     const q = state.query.trim().toLowerCase();
     return state.products.filter((p) => {
       if (!isOnlyMaker(p)) return false;
-      if (state.cat !== 'all' && (!p.category || p.category.slug !== state.cat)) return false;
+      if (ONLY_COLL && !inCollection(p, ONLY_COLL)) return false;
       if (!q) return true;
       const hay = [p.name, p.description, p.vendor && p.vendor.name, ...p.options.map((o) => o.label)].join(' ').toLowerCase();
       return hay.includes(q);
     });
+  }
+
+  function badgesFor(p) {
+    const list = [];
+    if (p.badge && BADGES[p.badge]) list.push(el('span', { class: 'badge ' + p.badge, text: BADGES[p.badge] }));
+    TAG_BADGES.forEach(([t, label]) => { if (hasTag(p, t)) list.push(el('span', { class: 'badge tag-' + t, text: label })); });
+    return list.length ? el('div', { class: 'badges' }, list) : null;
   }
 
   function productCard(p) {
@@ -232,7 +269,7 @@
 
     const photoBox = el('div', { class: 'photo' },
       gallery(photosOf(p, opt), lineName(p, opt), initials(vendorName || p.name)),
-      p.badge && BADGES[p.badge] ? el('span', { class: 'badge ' + p.badge, text: BADGES[p.badge] }) : null
+      badgesFor(p)
     );
 
     // The maker's logo and name open the maker's page, when that maker has one.
@@ -297,13 +334,28 @@
   }
 
   function refreshCard(id) {
-    const old = els.grid.querySelector('[data-id="' + id + '"]');
-    if (old) old.replaceWith(productCard(state.byId.get(id)));
+    document.querySelectorAll('[data-id="' + id + '"]').forEach((old) => old.replaceWith(productCard(state.byId.get(id))));
   }
 
+  // A category page can have sections, e.g. <section data-group="yuzu"> with a .grid inside.
+  // Each section shows this page's products with that tag; the main grid shows the rest.
+  const groups = [...document.querySelectorAll('[data-group]')];
   function renderGrid() {
-    const list = visibleProducts();
-    els.status.textContent = list.length ? '' : ONLY_MAKER ? 'Back soon. Nothing from this maker this week.' : (state.query ? 'Nothing matches “' + state.query + '” this week.' : 'Nothing here this week.');
+    let list = visibleProducts();
+    const shown = new Set();
+    groups.forEach((g) => {
+      const mine = list.filter((p) => hasTag(p, g.dataset.group));
+      mine.forEach((p) => shown.add(p.id));
+      g.hidden = !mine.length;
+      g.querySelector('.grid').replaceChildren(...mine.map(productCard));
+    });
+    if (groups.length) {
+      list = list.filter((p) => !shown.has(p.id));
+      const rest = document.getElementById('rest');
+      if (rest) rest.hidden = !list.length && shown.size > 0;
+    }
+    const empty = !list.length && !shown.size;
+    els.status.textContent = !empty ? '' : ONLY_MAKER ? 'Back soon. Nothing from this maker this week.' : (state.query ? 'Nothing matches “' + state.query + '” this week.' : 'Nothing here this week.');
     els.grid.replaceChildren(...list.map(productCard));
   }
 
@@ -434,12 +486,15 @@
 
   // Delivery panel: read the free-delivery rules and fees from the back room's Delivery zones.
   async function renderZones() {
+    const strip = document.getElementById('strip-delivery');
     const box = document.getElementById('zones');
-    if (!box) return;
+    if (!box && !strip) return;
     const { data, error } = await sb.from('delivery_zones').select('name, free_over_cents, fee_cents').eq('active', true).order('free_over_cents');
     if (error || !data || !data.length) return;   // keep the built-in text
     const dollars = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
-    box.replaceChildren(...data.map((z) => el('div', { class: 'zone' },
+    const short = (n) => /san francisco/i.test(n) ? 'SF' : n.replace(/\s*county$/i, '');
+    if (strip) strip.textContent = 'Free delivery: ' + data.map((z) => short(z.name) + ' over ' + dollars(z.free_over_cents)).join(' · ');
+    if (box) box.replaceChildren(...data.map((z) => el('div', { class: 'zone' },
       el('span', { class: 'zone-name', text: z.name }),
       el('span', { class: 'zone-rule', text: 'Orders over ' + dollars(z.free_over_cents) }),
       el('span', { class: 'zone-fee', text: z.fee_cents != null ? money(z.fee_cents) + ' delivery below that' : 'Minimum order for delivery' }))));

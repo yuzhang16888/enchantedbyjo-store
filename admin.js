@@ -419,6 +419,16 @@
       });
     }
 
+    // Tags (only once the database has the tags column). They drive the shop's pills, pages and badges.
+    const hasTags = isNew ? cache.products.some((x) => 'tags' in x) : ('tags' in p);
+    const TAGS = [
+      ['japanese', 'Japanese Pantry'], ['meal-kit', 'Meal Kit'], ['spicy', 'Spicy'], ['vegan', 'Vegan'],
+      ['gluten-free', 'Gluten Free'], ['organic', 'Organic'], ['yuzu', 'Yuzu'], ['ume', 'Ume'],
+      ['soy-sauce', 'Soy sauce (Japanese Pantry section)'], ['gift', 'Gifts'], ['pantry', 'Pantry'], ['bakery-drinks', 'Bakery & Drinks']
+    ];
+    const tagSet = new Set(Array.isArray(p.tags) ? p.tags : []);
+    const tagsBox = el('div', { class: 'a-tags' }, TAGS.map(([v, label]) => toggle(label, tagSet.has(v), (on) => { if (on) tagSet.add(v); else tagSet.delete(v); })));
+
     const name = input({ value: p.name, required: true });
     const vendor = select([['', 'Choose a maker'], ...cache.vendors.map((v) => [v.id, v.name])], p.vendor_id);
     const category = select([['', 'Choose a category'], ...cache.categories.map((c) => [c.id, c.name])], p.category_id);
@@ -496,6 +506,7 @@
           price_cents: basePrice ?? (options[0] && options[0].price_cents) ?? 0, badge: badge.value || null,
           sort_order: Number(sort.value) || 0, photo_url: photo || null,
           ...(hasExtras ? { extra_photos: extras } : {}),
+          ...(hasTags ? { tags: TAGS.map(([v]) => v).filter((v) => tagSet.has(v)) } : {}),
           taxable: taxable.querySelector('input').checked, on_menu: onMenu.querySelector('input').checked,
           sold_out: soldOut.querySelector('input').checked
         };
@@ -564,6 +575,9 @@
           hasExtras ? el('section', { class: 'a-card a-pad' }, el('h2', { text: 'More photos' }), extrasNote, extrasBox) : null,
           hasExtras ? el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Recipes with this product' }), recipesBox,
             el('a', { class: 'small', href: '#recipes', text: 'Change in the Recipes tab' })) : null,
+          hasTags ? el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Tags' }),
+            el('p', { class: 'muted small', text: 'Ticks decide which shop pills and pages show this product. Vegan, Gluten Free, Spicy, Organic, Yuzu and Ume also show as small badges on the card, so only tick them when the label says so.' }),
+            tagsBox) : null,
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Availability' }), onMenu, soldOut, taxable),
           el('section', { class: 'a-card a-pad' }, el('h2', { text: 'Stock' }),
             options.length ? el('p', { class: 'muted small', text: 'Each option has its own "In stock" box on the left. Leave it empty to not track it.' })
