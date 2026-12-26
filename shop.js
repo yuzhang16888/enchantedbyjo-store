@@ -30,17 +30,11 @@
   //   brand / generic: only for items listed under "The Japanese Pantry", where the real
   //   maker is named in the product itself (brand words first, then the kind of product)
   const MAKER_PAGES = [
-    { href: "rize-up-sourdough.html", match: ["rize up", "rizeup"], brand: [], generic: [] },
     { href: "molinari-salame.html", match: ["molinari"], brand: [], generic: [] },
-    { href: "acme-bread.html", match: ["acme"], brand: [], generic: [] },
     { href: "sciabica-olive-oil.html", match: ["sciabica"], brand: [], generic: [] },
     { href: "marshalls-farm-honey.html", match: ["marshall"], brand: [], generic: [] },
     { href: "bayview-pasta.html", match: ["bayview"], brand: [], generic: [] },
-    { href: "nuchas-empanadas.html", match: ["nucha"], brand: [], generic: [] },
     { href: "volcano-kimchi.html", match: ["volcano"], brand: [], generic: [] },
-    { href: "cloud-and-crumb-madeleines.html", match: ["crumb"], brand: [], generic: [] },
-    { href: "bird-and-bear-coffee.html", match: ["bird and bear", "bird & bear", "bird&bear", "bird + bear"], brand: [], generic: [] },
-    { href: "california-gummy-bears.html", match: ["california gummy"], brand: [], generic: [] },
     { href: "wadaman-sesame.html", match: ["wadaman"], brand: ["wadaman"], generic: ["sesame"] },
     { href: "yugeta-soy-sauce.html", match: ["yugeta"], brand: ["yugeta"], generic: ["soy sauce", "shoyu"] },
     { href: "yamaki-jozo-miso.html", match: ["yamaki"], brand: ["yamaki"], generic: ["ume miso", "miso"] },
@@ -78,16 +72,46 @@
     { slug: 'gluten-free', name: 'Gluten Free', tag: 'gluten-free', guess: (p) => untagged(p) && /gluten[ -]?free/.test(nameOf(p)) },
     { slug: 'yuzu', name: 'Yuzu', tag: 'yuzu', guess: (p) => untagged(p) && /yuzu/.test(nameOf(p)) },
     { slug: 'ume', name: 'Ume', tag: 'ume', guess: (p) => untagged(p) && /\bume\b|umeboshi/.test(nameOf(p)) },
+    { slug: 'drinking-vinegar', name: 'Drinking Vinegar', tag: 'drinking-vinegar', guess: (p) => /vinegar/.test(nameOf(p)) && /yuzu|plum|ume|drink/.test(nameOf(p)) },
+    { slug: 'soy-sauce-ponzu', name: 'Soy Sauce & Ponzu', tag: 'soy-sauce', guess: (p) => /soy sauce|shoyu|tamari|ponzu/.test(nameOf(p)) },
+    { slug: 'kimchi', name: 'Kimchi', tag: 'kimchi', guess: (p) => /kimchi/.test(nameOf(p)) },
+    { slug: 'tea', name: 'Tea', tag: 'tea', guess: (p) => /\btea\b/.test(nameOf(p)) },
     { slug: 'gifts', name: 'Gifts', tag: 'gift', guess: (p) => /gift|box/.test(catName(p)) },
     { slug: 'pantry', name: 'Pantry', tag: 'pantry', guess: (p) => catName(p).includes('pantry') },
     { slug: 'bakery-drinks', name: 'Bakery & Drinks', tag: 'bakery-drinks', guess: (p) => /bakery|coffee|tea/.test(catName(p)) }
   ];
+  // The buttons at the top of the shop, in order. The other category pages are linked in the footer.
+  const CHIPS = [{ slug: 'index', name: 'Best sellers' }, { slug: 'drinking-vinegar', name: 'Drinking Vinegar' }, { slug: 'soy-sauce-ponzu', name: 'Soy Sauce & Ponzu' }, { slug: 'ume', name: 'Miso & Ume' }, { slug: 'spicy-sauces', name: 'Chili Sauce' }, { slug: 'kimchi', name: 'Kimchi' }, { slug: 'tea', name: 'Tea' }, { slug: 'gluten-free', name: 'Gluten Free' }, { slug: 'vegan', name: 'Vegan' }];
   const hasTag = (p, t) => (p.tags || []).includes(t);
   const inCollection = (p, c) => hasTag(p, c.tag) || c.guess(p);
   // On a category page, <body data-collection="..."> shows only that category.
   const ONLY_COLL = COLLECTIONS.find((c) => c.slug === document.body.dataset.collection) || null;
   // Small badges on the card come only from real tags, never from guesses.
   const TAG_BADGES = [['vegan', 'Vegan'], ['gluten-free', 'Gluten Free'], ['spicy', 'Spicy'], ['organic', 'Organic'], ['yuzu', 'Yuzu'], ['ume', 'Ume']];
+
+  // ---------- shop order ----------
+  // Jo's order: these come first, in this order. best: true shows the "best seller" badge
+  // (top 3 by bottles and jars sold, Nov 1 to Dec 23, 2026, pop-ups included).
+  const TOP = [
+    { id: '5afa1451-9f19-48af-b01f-8c72c719cb7b', page: 'azalinas-malaysian-sauces.html', best: true }, // Azalina's Malaysian Sauces
+    { id: 'be13df88-e551-4778-bdb1-704a49b544a1', page: 'yuzu-drinking-vinegar.html', best: true }, // Yuzu Drinking Vinegar
+    { id: '794706ff-ef10-4749-b191-f22591f11bc9', page: 'plum-drinking-vinegar.html', best: true }, // Plum (Ume) Drinking Vinegar
+    { id: 'ce3569e7-f7b1-4ce4-8c2e-731be2c23540', page: 'umeboshi.html', best: false }, // Organic Umeboshi (Pickled Plums)
+    { id: '41e68c40-3de7-487f-a71e-6604b6f1c61c', page: 'ume-miso.html', best: false }, // Ume Miso (Plum Miso)
+    { id: '1a2dfbf2-1143-4ff2-8d6e-0af508e6667a', page: 'suehiro-ponzu.html', best: false }, // Suehiro Ponzu Sauce
+  ];
+  const topAt = (p) => TOP.findIndex((t) => t.id === p.id);
+  // Then: tea, other Asian pantry goods, everything else, and gift wrapping last.
+  function shelf(p) {
+    const t = topAt(p);
+    if (t >= 0) return t;
+    const v = ((p.vendor && p.vendor.name) || '').toLowerCase();
+    if (/\btea\b/.test(nameOf(p))) return 100;
+    if (hasTag(p, 'japanese') || hasTag(p, 'meal-kit') || catName(p).includes('japanese') || /volcano|azalina/.test(v) || /kimchi|gochujang/.test(nameOf(p))) return 200;
+    if (/wrapping|gift bag|card/.test(nameOf(p))) return 400;
+    return 300;
+  }
+  const pageOf = (p) => { const t = TOP[topAt(p)]; return t ? t.page : null; };
 
   // ---------- helpers ----------
   const money = (cents) => '$' + (cents / 100).toFixed(2);
@@ -226,6 +250,7 @@
       tags: Array.isArray(p.tags) ? p.tags : [],
       recipes: (p.recipes || []).filter((r) => r && r.recipe).sort((a, b) => a.position - b.position).map((r) => r.recipe)
     }));
+    state.products = state.products.map((p, i) => [shelf(p), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
     state.products.forEach((p) => state.byId.set(p.id, p));
     const used = new Set(state.products.map((p) => p.category && p.category.slug));
     state.categories = catRes.data.filter((c) => used.has(c.slug));
@@ -235,11 +260,11 @@
   // The pills are links: each category has its own page (good for Google too).
   function renderChips() {
     if (!els.chips) return;
-    const here = ONLY_COLL ? ONLY_COLL.slug : 'all';
+    const here = ONLY_COLL ? ONLY_COLL.slug : 'index';
     els.chips.replaceChildren(
-      ...[{ slug: 'all', name: 'All' }, ...COLLECTIONS].map((c) =>
+      ...CHIPS.map((c) =>
         el('a', {
-          class: 'chip', text: c.name, href: c.slug === 'all' ? 'index.html' : c.slug + '.html',
+          class: 'chip', text: c.name, href: c.slug + '.html',
           'aria-current': c.slug === here ? 'page' : null
         }))
     );
@@ -258,7 +283,9 @@
 
   function badgesFor(p) {
     const list = [];
-    if (p.badge && BADGES[p.badge]) list.push(el('span', { class: 'badge ' + p.badge, text: BADGES[p.badge] }));
+    const t = topAt(p);
+    if (t >= 0 && TOP[t].best) list.push(el('span', { class: 'badge best', text: '#' + (t + 1) + ' best seller' }));
+    else if (p.badge && BADGES[p.badge]) list.push(el('span', { class: 'badge ' + p.badge, text: BADGES[p.badge] }));
     TAG_BADGES.forEach(([t, label]) => { if (hasTag(p, t)) list.push(el('span', { class: 'badge tag-' + t, text: label })); });
     return list.length ? el('div', { class: 'badges' }, list) : null;
   }
@@ -329,7 +356,7 @@
 
     return el('article', { class: 'product', 'data-id': p.id },
       photoBox,
-      el('div', { class: 'body' }, maker, el('h3', { text: p.name }), options, desc, moreRow, priceRow, action)
+      el('div', { class: 'body' }, maker, el('h3', { text: pageOf(p) ? null : p.name }, pageOf(p) ? el('a', { class: 'p-link', href: pageOf(p), text: p.name }) : null), options, desc, moreRow, priceRow, action)
     );
   }
 
@@ -357,6 +384,8 @@
     const empty = !list.length && !shown.size;
     els.status.textContent = !empty ? '' : ONLY_MAKER ? 'Back soon. Nothing from this maker this week.' : (state.query ? 'Nothing matches “' + state.query + '” this week.' : 'Nothing here this week.');
     els.grid.replaceChildren(...list.map(productCard));
+    const sh = document.getElementById('shelf-h');
+    if (sh) sh.hidden = !!state.query;
   }
 
   function renderBasketBits() {

@@ -1,3 +1,15 @@
 /download            /          301
 /fresh-weekly.html   /          301
 /return-policy       /returns   301
+/rize-up-sourdough   /bakery-drinks   301!
+/rize-up-sourdough.html   /bakery-drinks   301!
+/acme-bread   /bakery-drinks   301!
+/acme-bread.html   /bakery-drinks   301!
+/cloud-and-crumb-madeleines   /bakery-drinks   301!
+/cloud-and-crumb-madeleines.html   /bakery-drinks   301!
+/bird-and-bear-coffee   /bakery-drinks   301!
+/bird-and-bear-coffee.html   /bakery-drinks   301!
+/nuchas-empanadas   /   301!
+/nuchas-empanadas.html   /   301!
+/california-gummy-bears   /   301!
+/california-gummy-bears.html   /   301!

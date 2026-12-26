@@ -529,3 +529,30 @@ a.chip:hover { border-color: var(--rasp); color: var(--ink); }
 .coll-head h1 { font-size: 30px; font-weight: 700; }
 .coll-group { display: flex; flex-direction: column; gap: 12px; }
 .coll-group h2 { font-size: 22px; font-weight: 600; }
+
+/* ---------- Best sellers, product pages, footer shop links (Dec 2026) ---------- */
+.shelf-h { font-size: 22px; font-weight: 600; }
+.badge.best { background: var(--rasp); color: #fff; }
+.p-link { color: inherit; text-decoration: none; }
+.p-link:hover { color: var(--rasp); text-decoration: underline; }
+a.photo { display: block; }
+.p-page { gap: 22px; }
+.p-top { display: grid; gap: 18px; }
+.p-top > * { min-width: 0; }
+.p-photo { background: #fff; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; aspect-ratio: 1 / 1; }
+.p-photo img { width: 100%; height: 100%; object-fit: contain; }
+.p-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-top: 10px; }
+.p-thumbs:empty { display: none; }
+.p-buy { display: flex; flex-direction: column; gap: 10px; }
+.p-buy h1 { font-size: 30px; font-weight: 700; }
+.p-lede { margin: 0; font-size: 17px; line-height: 1.5; }
+.p-buy .price-row { margin: 0; min-height: 30px; }
+.p-buy .price { font-size: 21px; }
+.p-buy .btn { width: 100%; min-height: 52px; font-size: 17px; cursor: pointer; }
+.p-buy .btn:disabled { background: var(--field); cursor: not-allowed; }
+.p-sec h2 { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+.p-sec p, .p-sec ul { margin: 0; line-height: 1.55; }
+.p-sec ul { padding-left: 20px; }
+.footer-more { font-size: 15px; }
+.footer-more span { color: var(--muted); display: inline-flex; align-items: center; }
+@media (min-width: 720px) { .p-top { grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; } }
